@@ -27,3 +27,26 @@ sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 - **Сетевая публикация портов**: порт веб-приложения привязан исключительно к петлевому интерфейсу хоста `127.0.0.1:5000:5000`; порт PostgreSQL `5432` не опубликован наружу и доступен только внутри сети `backend`.
 - **Именованные тома**: `db_data` смонтирован в каталог `/var/lib/postgresql/data` контейнера базы данных для персистентного хранения данных между перезапусками Compose.
 - **Обратный прокси-сервер**: Nginx (`/etc/nginx/sites-available/devops-site`) терминирует HTTPS на порту 443 и проксирует запросы `/app/` на `http://127.0.0.1:5000/`.
+
+## 10. Ansible
+
+- **Расположение проекта**: каталог `ansible/` в репозитории `devops-course-2026` (внутри файловой системы WSL `~/devops-course-2026/ansible`).
+- **Управляющий узел**: Windows WSL (Ubuntu) с установленными `ansible`, `sshpass`, `curl` и коллекциями `ansible.posix`, `community.docker`, `community.general`.
+- **Управляемый узел**: виртуальная машина `devops-vm` (`10.64.212.5`, Ubuntu Server amd64).
+- **Inventory**:
+  - `inventory/bootstrap.ini` — первичный запуск (учётная запись `temaven`, подключение по паролю).
+  - `inventory/prod.ini` — последующие неинтерактивные запуски (учётная запись `devops`, SSH-ключ `~/.ssh/devops_vm`).
+- **Роли и ответственность**:
+  - `base` — проверка платформы, установка базовых пакетов и зависимостей (`python3-debian`, `python3-requests`), подключение официального репозитория Docker и установка Docker Engine.
+  - `ssh` — создание пользователя `devops`, установка публичного SSH-ключа, настройка `NOPASSWD:ALL` в `/etc/sudoers.d/devops`, hardening SSH (`/etc/ssh/sshd_config.d/00-ansible-hardening.conf`), настройка UFW (`22/tcp`, `80/tcp`, входящая политика `deny`).
+  - `nginx` — установка Nginx, шаблон reverse proxy (`devops-ci-app.conf.j2`), отключение `default`, включение сайта и проверка `nginx -t` перед перезагрузкой.
+  - `app` — добавление `devops` в группу `docker`, загрузка образа по SHA, запуск контейнера с публикацией на `127.0.0.1:5000:5000`, проверка `/health`.
+- **Развёртываемое приложение**:
+  - Образ GHCR: `ghcr.io/baabbabai/devops-ci-app`
+  - Полный SHA (`app_tag` в `group_vars/all.yml`): `69d9b5c1f7a5f74f8af175aca6af25bcb2a919b3`
+  - Порт контейнера: `127.0.0.1:5000` → `5000` (доступ извне через Nginx на порту `80`)
+  - Health endpoint: `/health` (`{"status":"ok"}`)
+- **Команды управления**:
+  - Первичный запуск: `ansible-playbook -i inventory/bootstrap.ini site.yml --ask-pass --ask-become-pass`
+  - Повторный запуск (prod): `ansible-playbook site.yml`
+  - Read-only аудит: `ansible-playbook verify.yml`
